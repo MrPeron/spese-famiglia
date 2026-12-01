@@ -206,6 +206,7 @@ h2+.kvb{border-top:0}
 .filters input{grid-column:1/-1}
 input:not([type]),input[type=text],input[type=search],input[type=email],input[type=password],input[type=date],input[type=number],select,textarea{width:100%;border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:10px 12px;font-size:16px;min-height:44px}
 textarea{min-height:110px;resize:vertical}
+.casafix{margin:0 0 6px 14px;border-left:2px solid var(--line);padding-left:8px}
 .bnl{display:block;margin:0;font-style:italic;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .bnote{white-space:pre-wrap;font-size:14px;color:var(--muted);margin:10px 0 0}
 .day{font-size:.82rem;color:var(--muted);font-weight:600;margin:16px 2px 6px;text-transform:capitalize}
@@ -520,7 +521,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 (() => {
 "use strict";
 // Versione dell'app: si aggiorna a ogni pubblicazione; l'app la confronta con quella online
-const APP_VERSION = "91 · 01/12/2026";
+const APP_VERSION = "92 · 01/12/2026";
 const CASH = "Contanti";
 const BASE_CATS = [
   ["spesa","Spesa alimentare","#3E8E5A"],["ristoranti","Ristoranti e bar","#D9822B"],
@@ -2227,8 +2228,8 @@ function quickForm(id,pre){
     <div class="btns"><button class="btn" data-act="q-save" style="flex:1">Salva</button>${id?`<button class="btn danger" data-act="q-del">Elimina</button>`:""}</div>`);
 }
 // fissa arrivata: una spesa al volo legata alla voce del budget (conta nella fissa, non in una categoria variabile)
-function fixArrForm(rowId,sc,qid){
-  const ym=wkYm(),y=+ym.slice(0,4),mi=+ym.slice(5,7)-1,by=wkBudYear(y,sc),r=by!=null&&budRows(by,sc).find(x=>x.id===rowId);if(!r)return;
+function fixArrForm(rowId,sc,qid,ym0){
+  const ym=ym0||(qid&&(S.quick||{})[qid]?ymOf(S.quick[qid].d):wkYm()),y=+ym.slice(0,4),mi=+ym.slice(5,7)-1,by=wkBudYear(y,sc),r=by!=null&&budRows(by,sc).find(x=>x.id===rowId);if(!r)return;
   const fk=fixKey(r),q=qid?(S.quick||{})[qid]:quickList().find(x=>x.sc===sc&&x.k===fk&&ymOf(x.d)===ym&&!quickMatch()[x.id]),p=by===y?r.m[mi]:0;
   S.sheet={fixArr:rowId,sc,qid:q?q.id||qid:null,ym};
   const d0=q?q.d:ymOf(today())===ym?today():ym+"-01";
@@ -2328,6 +2329,15 @@ function monthCats(D){
   for(const [k,v] of Object.entries(byK))if(k.startsWith("cat:")&&!g[k]&&Math.abs(v)>=1)g[k]={t:(CAT[k.slice(4)]||CAT.altro).n,c:k.slice(4),fix:false,p:0,a:v,nob:true};
   return Object.values(g).filter(x=>x.p>0||x.a>0||(D.noB&&x.c&&!x.fix));
 }
+function fixRow(x,D){const r=x.r,inner=`${r.c?catDot(r.c):`<i class="dot" style="background:var(--muted)"></i>`}<span style="min-width:0"><span class="dlt">${h(r.t)}</span><span class="hint" style="display:block;margin:0">${x.st}</span></span><span class="amt num" style="font-size:.9rem">${x.done?"✓ ":""}${E0(x.done?x.a:x.p)}${x.done?`<small class="cbp"> / ${E0(x.p)}</small>`:""}</span>`;
+  return x.can?`<button class="row" data-act="fx-arr" data-id="${h(r.id)}" data-p="${h(D.sc)}" data-ym="${D.ym}">${inner}</button>`:`<div class="row" style="cursor:default">${inner}</div>`}
+// le fisse del mese voce per voce: previsto, arrivato (banca o segnato a mano), se si può ancora segnare
+function fixItems(D){const fByK={};for(const o of D.ft)fByK[o.k]=(fByK[o.k]||0)+o.v;const qm=quickMatch();
+  return D.rows.filter(r=>grpOf(r)==="fix"&&r.m[D.mi]).sort((a,b)=>b.m[D.mi]-a.m[D.mi]).map(r=>{const fk=fixKey(r),a=fByK[fk]||(r.dl?(fByK["dl:"+r.dl]||0):0),
+    mq=!D.closed&&D.qs.find(q=>q.k===fk&&!qm[q.id]),bank=a-(mq?mq.a:0),p=r.m[D.mi],ok=!mq&&a>=p*0.9,df=a-p;
+    const dtx=Math.abs(df)>=0.5?` · <span class="${df>0?"neg":""}">${df>0?"+":"−"}${eur(Math.abs(df))} sul previsto</span>`:"";
+    const st=mq?`Segnata arrivata il ${ddmm(mq.d)}: ${eur(mq.a)}${dtx}`:ok?`Arrivata${dtx?`: ${eur(a)}${dtx}`:""}`:a>0?`Arrivati ${E0(a)}`:D.past?"Non arrivata":"Da arrivare · tocca per segnarla";
+    return {r,a,p,mq,ok,done:!!mq||ok,st,can:!D.closed&&bank<=0.5}})}
 // spese fisse "come arrivate": scelta del telefono; ogni fissa conta per il più alto tra arrivato e previsto
 function fixAllOn(){try{return localStorage.getItem("sf-fixall")==="1"}catch(e){return false}}
 function wkFixEff(D){const byK={};for(const o of D.ft)byK[o.k]=(byK[o.k]||0)+o.v;const P={},arr=new Set(D.ft.filter(o=>o.q&&o.q.k).map(o=>o.k));
@@ -2359,9 +2369,11 @@ function casaMonth(){
       <small>${left<0?`<span class="neg">sforato di ${E0(-left)}</span>`:`restano ${E0(left)}`} · ${D.daysLeft} giorni alla fine</small>${fixAllBtn(D0)}</div>`}
     <h3 class="cbh">Tocca una categoria per segnare una spesa</h3>
     ${vr.slice(0,CASA_TOP).map(row).join("")}
-    ${vr.length>CASA_TOP||fx.length?`<button class="link casamore" data-act="casa-more" aria-expanded="${!!S.casaMore}">${S.casaMore?"Mostra meno":`Altre ${vr.length-CASA_TOP>0?vr.length-CASA_TOP+" categorie":""}${vr.length>CASA_TOP&&fx.length?" e ":""}${fx.length?"spese fisse":""}`} ${S.casaMore?"▴":"▾"}</button>`:""}
+    ${vr.length>CASA_TOP?`<button class="link casamore" data-act="casa-more" aria-expanded="${!!S.casaMore}">${S.casaMore?"Mostra meno":`Altre ${vr.length-CASA_TOP} categorie`} ${S.casaMore?"▴":"▾"}</button>`:""}
     ${S.casaMore?vr.slice(CASA_TOP).map(row).join(""):""}
-    ${S.casaMore&&fx.length?`<button class="row cbrow" data-act="wk-open" data-p="${h(D.sc)}"><i class="dot" style="background:var(--muted)"></i><span style="min-width:0"><span class="dlt">Spese fisse</span><span class="bpb"><i style="width:${fP>0?Math.min(100,fA/fP*100):0}%"></i></span><span class="hint" style="display:block;margin:2px 0 0">${h(fx.sort((a,b)=>b.p-a.p).map(x=>x.t).join(", "))}</span></span><span class="amt num" style="font-size:.9rem">${E0(fA)}${nb?"":`<small class="cbp"> / ${E0(fP)}</small>`}</span><span class="cplus" aria-hidden="true" style="visibility:hidden">+</span></button>`:""}
+    ${(()=>{if(nb)return "";const FI=fixItems(D0);if(!FI.length)return "";const nd=FI.filter(x=>x.done).length,fP=FI.reduce((t,x)=>t+x.p,0),fA=FI.reduce((t,x)=>t+(fixAllOn()&&!x.mq?Math.max(x.a,x.p):x.a),0);
+      return `<button class="row cbrow" data-act="casa-fix" aria-expanded="${!!S.casaFix}"><i class="dot" style="background:var(--muted)"></i><span style="min-width:0"><span class="dlt">Spese fisse</span><span class="bpb"><i style="width:${fP>0?Math.min(100,fA/fP*100):0}%"></i></span><span class="hint" style="display:block;margin:2px 0 0">${nd} di ${FI.length} arrivate · ${S.casaFix?"tocca per chiudere":"tocca per segnarle"}</span></span><span class="amt num" style="font-size:.9rem">${E0(fA)}<small class="cbp"> / ${E0(fP)}</small></span><span class="cplus" aria-hidden="true">${S.casaFix?"▴":"▾"}</span></button>
+      ${S.casaFix?`<div class="casafix">${FI.map(x=>fixRow(x,D0)).join("")}</div>`:""}`})()}
     <div class="btns" style="margin:10px 0 6px"><button class="btn ghost qadd" data-act="q-new" data-p="${h(D.sc)}">+ Altra spesa</button></div>
     <p class="hint" style="margin:0 0 10px">${D.lastD?`Estratti importati fino al ${ddmm(D.lastD)}; `:""}quello che spendi dopo segnalalo qui. Quando importi, le spese segnate vengono riconosciute e non contano due volte.</p></section>`;
 }
@@ -2385,11 +2397,7 @@ function vWeek(){
   const vsec=`<section class="block"><h2 style="display:flex;justify-content:space-between">Variabili per voce<span class="num">${E0(sV)} / ${E0(V)}</span></h2>${vitems.sort((a,b)=>b.p-a.p).map(x=>{const over=x.a>x.p*1.05&&x.a>5;
       return `<div class="row" style="cursor:default">${x.c?catDot(x.c):`<i class="dot" style="background:var(--muted)"></i>`}<span style="min-width:0"><span class="dlt">${h(x.t)}</span><span class="bpb"><i class="${over?"ko":""}" style="width:${Math.min(100,x.p>0?x.a/x.p*100:100)}%"></i></span></span><span class="amt num ${over?"neg":""}" style="font-size:.9rem">${E0(x.a)} / ${E0(x.p)}</span></div>`}).join("")}<div style="height:6px"></div></section>`;
   const fr=rows.filter(r=>grpOf(r)==="fix"&&r.m[mi]),fByK={};for(const o of ft)fByK[o.k]=(fByK[o.k]||0)+o.v;
-  const qmF=quickMatch(),qFix=k=>qs.find(q=>q.k===k&&!qmF[q.id]);
-  const fsec=`<section class="block"><h2 style="display:flex;justify-content:space-between">Fisse del mese<span class="num">${E0(sF)} / ${E0(F)}</span></h2>${fr.sort((a,b)=>b.m[mi]-a.m[mi]).map(r=>{const fk=fixKey(r),a=fByK[fk]||(r.dl?(fByK["dl:"+r.dl]||0):0),mq=!closed&&qFix(fk),bank=a-(mq?mq.a:0),ok=!mq&&a>=r.m[mi]*0.9,p=r.m[mi],df=a-p;
-      const st=mq?`Segnata arrivata il ${ddmm(mq.d)}: ${eur(mq.a)}${Math.abs(df)>=0.5?` · <span class="${df>0?"neg":""}">${df>0?"+":"−"}${eur(Math.abs(df))} sul previsto</span>`:""}`:ok?`Arrivata${Math.abs(df)>=0.5?`: ${eur(a)} · <span class="${df>0?"neg":""}">${df>0?"+":"−"}${eur(Math.abs(df))} sul previsto</span>`:""}`:a>0?`Arrivati ${E0(a)}`:past?"Non arrivata":"Da arrivare · tocca per segnarla arrivata";
-      const inner=`${r.c?catDot(r.c):`<i class="dot" style="background:var(--muted)"></i>`}<span style="min-width:0"><span class="dlt">${h(r.t)}</span><span class="hint" style="display:block;margin:0">${st}</span></span><span class="amt num" style="font-size:.9rem">${ok||mq?"✓ ":""}${E0(mq||ok?a:p)}${mq||ok?`<small class="cbp"> / ${E0(p)}</small>`:""}</span>`;
-      return !closed&&bank<=0.5?`<button class="row" data-act="fx-arr" data-id="${h(r.id)}" data-p="${h(sc)}">${inner}</button>`:`<div class="row" style="cursor:default">${inner}</div>`}).join("")}<p class="hint" style="padding-bottom:8px">Tocca una fissa per segnarla arrivata con il giorno e l'importo vero: conta subito, e quando importi l'estratto lascia il posto al movimento della banca.</p></section>`;
+  const fsec=`<section class="block"><h2 style="display:flex;justify-content:space-between">Fisse del mese<span class="num">${E0(sF)} / ${E0(F)}</span></h2>${fixItems(D).map(x=>fixRow(x,D)).join("")}<p class="hint" style="padding-bottom:8px">Tocca una fissa per segnarla arrivata con il giorno e l'importo vero: conta subito, e quando importi l'estratto lascia il posto al movimento della banca.</p></section>`;
   const qsec=qs.length?`<section class="block"><h2>Spese al volo del mese</h2><div class="wklist" style="padding-left:0">${qs.sort((a,b)=>a.d<b.d?1:-1).map(q=>quickRow(q,lastD)).join("")}</div><p class="hint" style="padding-bottom:8px">Quelle trovate nell'estratto non contano più: vale il movimento vero.</p></section>`:"";
   const sum=`<section class="block budsum"><div class="bs"><span>Entrate previste</span><b class="num">${E0(I)}</b></div><div class="bs m"><span>− Fisse</span><b class="num">${E0(F)}</b></div><div class="bs m"><span>− Da mettere da parte</span><b class="num">${E0(R_)}</b></div><div class="bs m"><span>− Variabili</span><b class="num">${E0(V)}</b></div><div class="bs tot"><span>= Margine del mese</span><b class="num" style="color:${Mg<0?"var(--danger)":"var(--ok)"}">${E0(Mg)}</b></div><p class="hint" style="margin:4px 0 10px">Il margine è il cuscinetto: se le spese sforano, è da qui che si prende prima di toccare i risparmi.</p></section>`;
   if(noB){const nh=`<section class="block wkhero"><small>${past?"Spese del mese":"Spese del mese finora"}</small><b class="num">${E0(spent)}</b><p class="hint" style="margin:2px 0 10px">Fisse ${E0(sF)} · variabili ${E0(sV)}</p></section>`;
@@ -3592,7 +3600,8 @@ document.addEventListener("click",async e=>{
   else if(act==="casa-more"){S.casaMore=!S.casaMore;render()}
   else if(act==="fix-all"){try{localStorage.setItem("sf-fixall",fixAllOn()?"0":"1")}catch(_){}render()}
   else if(act==="q-edit"){const q=(S.quick||{})[el.dataset.id];if(q&&q.k&&q.r)fixArrForm(q.r,q.sc,el.dataset.id);else quickForm(el.dataset.id)}
-  else if(act==="fx-arr")fixArrForm(el.dataset.id,el.dataset.p);
+  else if(act==="fx-arr")fixArrForm(el.dataset.id,el.dataset.p,null,el.dataset.ym);
+  else if(act==="casa-fix"){S.casaFix=!S.casaFix;render()}
   else if(act==="fx-save")fixArrSave();
   else if(act==="fx-del")fixArrDel();
   else if(act==="q-save")quickSave();
