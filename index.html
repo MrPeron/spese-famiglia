@@ -521,7 +521,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 (() => {
 "use strict";
 // Versione dell'app: si aggiorna a ogni pubblicazione; l'app la confronta con quella online
-const APP_VERSION = "94 · 03/12/2026";
+const APP_VERSION = "95 · 03/12/2026";
 const CASH = "Contanti";
 const BASE_CATS = [
   ["spesa","Spesa alimentare","#3E8E5A"],["ristoranti","Ristoranti e bar","#D9822B"],
@@ -1260,12 +1260,13 @@ function vPersonal(){
   const pos=parts.filter(([,v])=>v>0.5),neg=parts.filter(([,v])=>v<-0.5),tot=pos.reduce((x,[,v])=>x+v,0)||1;
   const negLab={"Messo da parte":"Ripreso dai risparmi","Dato a Federica e altri":"Ricevuto da Federica e altri","Rimasto sul conto":"Preso dai soldi già sul conto","Casa (Widiba e mutuo)":"Ricevuto da Widiba","Spese personali":"Rimborsi oltre le spese"};
   // spese personali per categoria (escluse quelle pagate dal patrimonio), con i contanti non attribuiti
-  const sp=spOf(tx).filter(t=>!paidByPatr(t)&&!isMutuoCasa(t)),byC={};sp.forEach(t=>{const c=t.c||"altro";byC[c]=(byC[c]||0)-t.a});
+  // il mutuo di casa resta nella sua categoria (come in Movimenti e nel budget); in alto è conteggiato in «Casa»
+  const sp=spOf(tx).filter(t=>!paidByPatr(t)),byC={},mcC={};sp.forEach(t=>{const c=t.c||"altro";byC[c]=(byC[c]||0)-t.a;if(isMutuoCasa(t))mcC[c]=(mcC[c]||0)-t.a});
   const un=cashUnatt(tx);if(un>0.004)byC._cash=un;
   const SQ=isFam()?BFAM:S.page,BB=perCatBud(SQ),QQ=perQuick(SQ);for(const c in QQ)byC[c]=(byC[c]||0)+QQ[c];for(const c in BB)if(c!=="_ys"&&!(c in byC))byC[c]=0;
   const cats=Object.entries(byC).filter(([k,v])=>v>0.004||BB[k]>0).sort((a,b)=>b[1]-a[1]),top=cats.slice(0,5),rest=cats.slice(5),restV=rest.reduce((x,[,v])=>x+v,0);
   const catRow=([c,v])=>c==="_cash"?`<button class="row" data-nav="cash"><i class="dot" style="background:${MEZZI_COL.contanti}"></i><span>Contanti non attribuiti</span><span class="amt num">${eur(v)}</span></button>`
-    :catBudRow(c,v,BB,QQ,SQ);
+    :catBudRow(c,v,BB,QQ,SQ,mcC[c]?`di cui mutuo di casa ${eur(mcC[c])} (in alto è in «Casa»)`:"");
   // ultimi mesi
   const pm=perMonths(),ms=pm.length>1?pm:Array.from({length:6},(_,i)=>shiftYM(S.per.to,i-5));
   const rows=ms.map(ym=>({ym,...allocation(S.all.filter(t=>ymOf(t.d)===ym&&inPage(t)),ym,ym)})).filter(r=>r.inc||r.spese||r.casa);
@@ -1278,7 +1279,7 @@ function vPersonal(){
     <div class="alloc">${pos.map(([l,v,c])=>`<i class="dot" style="background:${c}"></i><span>${h(l)}</span><b class="num">${eur(v)}</b><small class="num">${Math.round(v/tot*100)}%</small>`).join("")}
       ${neg.map(([l,v])=>`<i></i><span class="hint" style="margin:0">${h(negLab[l]||l)}</span><b class="num">+${eur(-v)}</b><small></small>`).join("")}</div>
   </section>
-  ${top.length?`<section class="block"><h2>Spese personali per categoria</h2>
+  ${top.length?`<section class="block"><h2>Spese per categoria</h2>
     ${top.map(catRow).join("")}
     ${rest.length?(S.catOpen?rest.map(catRow).join("")+`<button class="row" data-act="catmore"><i class="dot" style="background:transparent"></i><span class="link">Mostra meno</span><span></span></button>`
       :`<button class="row" data-act="catmore" aria-expanded="false"><i class="dot" style="background:var(--line)"></i><span>Altre ${rest.length} categorie</span><span class="amt num">${eur(restV)}</span></button>`):""}
@@ -2414,8 +2415,8 @@ function perCatBud(sc){const B={},ys=new Set();for(const ym of perMonths()){cons
 // spese al volo del periodo non ancora trovate nell'estratto (a mese chiuso e importato contano solo i movimenti)
 function perQuick(sc){const qm=quickMatch(),o={},lastD=S.all.filter(t=>t.s!==CASH).reduce((m,t)=>t.d>m?t.d:m,"");
   for(const q of quickList()){const ym=ymOf(q.d);if(q.sc!==sc||qm[q.id]||q.k==="casa"||ym<S.per.from||ym>S.per.to)continue;const [y,m]=ym.split("-").map(Number);if(lastD>=ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"))continue;o[q.c||"altro"]=(o[q.c||"altro"]||0)+q.a}return o}
-function catBudRow(c,v,BB,QQ,sc){const b=BB[c]||0,over=b>0&&v>b*1.05,qv=(QQ||{})[c]||0,can=sc&&(sc===BFAM||sc===meName());
-  const sub=[b?`previsti ${eur(b)} · ${over?`<span class="neg">sforato di ${eur(v-b)}</span>`:`restano ${eur(b-v)}`}`:"",qv?`di cui al volo ${eur(qv)}`:""].filter(Boolean).join(" · ");
+function catBudRow(c,v,BB,QQ,sc,extra){const b=BB[c]||0,over=b>0&&v>b*1.05,qv=(QQ||{})[c]||0,can=sc&&(sc===BFAM||sc===meName());
+  const sub=[extra||"",b?`previsti ${eur(b)} · ${v>b+0.004?`<span class="${over?"neg":""}">sforato di ${eur(v-b)}</span>`:`restano ${eur(b-v)}`}`:"",qv?`di cui al volo ${eur(qv)}`:""].filter(Boolean).join(" · ");
   const btn=`<button class="row" data-act="filtercat" data-c="${c}">${catDot(c)}<span style="min-width:0">${h((CAT[c]||CAT.altro).n)}${sub?`<span class="hint" style="display:block;margin:0">${sub}</span>`:""}${b?`<span class="bpb"><i class="${over?"ko":""}" style="width:${Math.min(100,v/b*100)}%"></i></span>`:""}</span><span class="amt num ${over?"neg":""}">${eur(v)}</span></button>`;
   return can?`<div class="catw">${btn}<button class="cplus" data-act="q-new" data-c="${h(c)}" data-p="${h(sc)}" aria-label="Segna una spesa in ${h((CAT[c]||CAT.altro).n)}">+</button></div>`:btn}
 function catBudNote(BB){return BB._ys&&BB._ys.length?`<p class="hint" style="padding-bottom:8px">Previsti presi dal budget ${BB._ys.join(", ")} (per questi mesi non c'è ancora un budget).</p>`:""}
