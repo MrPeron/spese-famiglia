@@ -521,7 +521,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 (() => {
 "use strict";
 // Versione dell'app: si aggiorna a ogni pubblicazione; l'app la confronta con quella online
-const APP_VERSION = "92 · 01/12/2026";
+const APP_VERSION = "93 · 03/12/2026";
 const CASH = "Contanti";
 const BASE_CATS = [
   ["spesa","Spesa alimentare","#3E8E5A"],["ristoranti","Ristoranti e bar","#D9822B"],
@@ -2522,16 +2522,19 @@ function vHome(){
 // Entrate e uscite del conto di casa nel periodo; i versamenti di fine mese dai conti personali valgono per il mese dopo
 function famFlows(from,to){
   const pSet=new Set(contoList().filter(([k,v])=>ruolo(k)==="patrimonio"&&v.t!=="carta").map(([k])=>k));
-  const accs=pageCorrAccs(),F={vers:{},rest:{},altre:0,spese:0,messo:0,altri:0,list:[],toSav:new Set()};
+  const accs=pageCorrAccs(),F={vers:{},rest:{},altre:0,dai:0,spese:0,messo:0,altri:0,list:[],toSav:new Set()};
   for(const t of S.all){
     if(!accs.has(t.acc)) continue;
     const txt=norm((t.x||"")+" "+(t.m||""));
     let ym=ymOf(t.d),c=null,ca=null;
-    if(t.k==="giroconto"){c=counterpart(t);ca=c&&conti()[c.acc];if(ca&&payers().includes(ca.pb)&&t.a>0)ym=casaYm(c)}
+    if(t.k==="giroconto"){c=counterpart(t);ca=c&&conti()[c.acc];if(ca&&payers().includes(ca.pb)&&ruolo(c.acc)!=="patrimonio"&&t.a>0)ym=casaYm(c)}
     if(ym<from||ym>to) continue;
     F.list.push(t);
     if(t.k==="giroconto"){
-      if(isVincolo(txt)||(ca&&ruolo(c.acc)==="patrimonio")||(!c&&ownName(t.m||""))){F.messo-=t.a;continue}
+      // dai conti di risparmio (controparte, banca del BIC o vostro nome senza controparte): entrata «Dai risparmi»
+      const fromP=(ca&&ruolo(c.acc)==="patrimonio")||(!c&&(patrByBic(txt)||ownName(t.m||"")));
+      if(fromP&&t.a>0){F.dai+=t.a;continue}
+      if(isVincolo(txt)||fromP){F.messo-=t.a;continue}
       if(ca&&payers().includes(ca.pb)){if(t.a>0)F.vers[ca.pb]=(F.vers[ca.pb]||0)+t.a;else F.rest[ca.pb]=(F.rest[ca.pb]||0)-t.a;continue}
       F.altri-=t.a;continue;
     }
@@ -2540,7 +2543,7 @@ function famFlows(from,to){
     if(t.k==="entrata"){F.altre+=t.a;continue}
     if(t.k==="spesa"||t.k==="prelievo"){F.spese-=t.a;continue}
   }
-  F.inc=Object.values(F.vers).reduce((x,v)=>x+v,0)+F.altre;
+  F.inc=Object.values(F.vers).reduce((x,v)=>x+v,0)+F.altre+F.dai;
   F.restT=Object.values(F.rest).reduce((x,v)=>x+v,0);
   F.rim=F.inc-F.spese-F.messo-F.restT-F.altri;
   return F;
@@ -2549,7 +2552,7 @@ function vFamily(){
   S.hf={p:"",pb:"",c:""};
   const F=famFlows(S.per.from,S.per.to),cap=s=>s[0].toUpperCase()+s.slice(1);
   if(!pageCorrAccs().size) return `${pageSeg()}<p class="banner" style="margin-top:14px">Nessun conto cointestato corrente: in Impostazioni → Conti e carte imposta Widiba con intestatario Cointestato e ruolo Conto corrente.</p>`;
-  const src=[...payers().map(p=>["Versato da "+p,F.vers[p]||0]),["Altre entrate",F.altre]].filter(([,v])=>Math.abs(v)>0.5);
+  const src=[...payers().map(p=>["Versato da "+p,F.vers[p]||0]),["Dai risparmi",F.dai],["Altre entrate",F.altre]].filter(([,v])=>Math.abs(v)>0.5);
   const parts=[["Spese di casa",F.spese,"#D85A30"],["Messo da parte",F.messo,"#1D9E75"],...payers().map(p=>["Restituito a "+p,F.rest[p]||0,"#7F77DD"]),["Altri bonifici",F.altri,"#B4B2A9"],["Rimasto sul conto",F.rim,"#9AA39E"]];
   const pos=parts.filter(([,v])=>v>0.5),neg=parts.filter(([,v])=>v<-0.5),tot=pos.reduce((x,[,v])=>x+v,0)||1;
   const negLab=l=>l==="Messo da parte"?"Ripreso dai risparmi":l==="Rimasto sul conto"?"Preso dai soldi già sul conto":l==="Altri bonifici"?"Altri bonifici ricevuti":l;
@@ -2561,7 +2564,7 @@ function vFamily(){
   const catRow=([c,v])=>c==="_cash"?`<button class="row" data-nav="cash"><i class="dot" style="background:${MEZZI_COL.contanti}"></i><span>Contanti non attribuiti</span><span class="amt num">${eur(v)}</span></button>`
     :catBudRow(c,v,BB,QQ,SQ);
   const pm=perMonths(),ms=pm.length>1?pm:Array.from({length:6},(_,i)=>shiftYM(S.per.to,i-5));
-  const rows=ms.map(ym=>({ym,...famFlows(ym,ym)})).filter(r=>r.inc||r.spese);
+  const rows=ms.map(ym=>({ym,...famFlows(ym,ym)})).filter(r=>r.inc-r.dai||r.spese);
   return `${pageSeg()}${semBanner()}${dupBanner()}
   <section class="hero">
     <div class="lbl">Entrati sul conto di casa ${h(perIn())}</div>
@@ -2579,8 +2582,8 @@ function vFamily(){
   ${catBudNote(BB)}</section>`:""}
   ${rows.length>1?`<section class="block"><h2>Mese per mese</h2>
     <div class="mrow h"><span>in €</span><span>Entrate</span><span>Spese di casa</span><span>Avanzato</span></div>
-    ${rows.slice().reverse().map(r=>{const av=r.inc-r.spese-r.restT-r.altri;return `<button class="mrow ${S.per.from===r.ym&&S.per.to===r.ym?"on":""}" data-act="gomonth" data-ym="${r.ym}"><span>${semDot(r.ym)}${h(cap(monShort(r.ym)))} ${r.ym.slice(2,4)}</span><span class="num">${fmtNum(r.inc)}</span><span class="num">${fmtNum(r.spese)}</span><span class="num ${av>=0?"ok":"ko"}">${av>=0?"+":"−"}${fmtNum(Math.abs(av))}</span></button>`}).join("")}
-    <p class="hint" style="padding-bottom:10px">Entrate = versamenti di Alessandro e Federica (quelli di fine mese valgono per il mese dopo) più le altre entrate del conto. Avanzato = entrate meno spese e soldi restituiti: è quello messo da parte più quello rimasto sul conto.</p></section>`:""}
+    ${rows.slice().reverse().map(r=>{const av=r.inc-r.dai-r.spese-r.restT-r.altri;return `<button class="mrow ${S.per.from===r.ym&&S.per.to===r.ym?"on":""}" data-act="gomonth" data-ym="${r.ym}"><span>${semDot(r.ym)}${h(cap(monShort(r.ym)))} ${r.ym.slice(2,4)}</span><span class="num">${fmtNum(r.inc-r.dai)}</span><span class="num">${fmtNum(r.spese)}</span><span class="num ${av>=0?"ok":"ko"}">${av>=0?"+":"−"}${fmtNum(Math.abs(av))}</span></button>`}).join("")}
+    <p class="hint" style="padding-bottom:10px">Entrate = versamenti di Alessandro e Federica (quelli di fine mese valgono per il mese dopo) più le altre entrate del conto. Avanzato = entrate meno spese e soldi restituiti: è quello messo da parte più quello rimasto sul conto. I soldi ripresi dai risparmi non sono entrate qui: se servono a pagare le spese, l'avanzato scende.</p></section>`:""}
   <p class="hint" style="margin:14px 2px">Risparmi (BBVA e vincoli) nella pagina <button class="link" data-act="page" data-p="Risparmi">Risparmi</button>; quadratura e controlli nella scheda <button class="link" data-nav="check">Verifiche</button>.</p>`;
 }
 // ---------- Risparmi: BBVA, vincoli e linea libera, divisi tra figli e famiglia ----------
@@ -2697,16 +2700,33 @@ function showTip(col){
 }
 
 // Controparte di un bonifico tra i vostri conti: stesso importo di segno opposto, entro 6 giorni (festività)
+// tra più righe di importo opposto sceglie la più probabile: banca indicata dal BIC, stesso giorno, giroconto, conto del nome dell'ordinante
 function counterpart(t){
   if(isVincolo(norm((t.x||"")+" "+(t.m||"")))||isCardText(t)) return null;
+  const tt=norm((t.x||"")+" "+(t.m||"")),bic=bankHint(tt);let best=null,bs=-1e9;
   for(const o of S.all){
     if(o===t||(t.acc&&o.acc===t.acc)) continue;
     if(o.s===FLOWS.carta||o.s===CASH||o.k==="prelievo") continue;
+    if(Math.abs(o.a+t.a)>=0.01) continue;const dd=dayDiff(o.d,t.d);if(dd>6) continue;
     if(isVincolo(norm((o.x||"")+" "+(o.m||"")))) continue;
-    if(Math.abs(o.a+t.a)<0.01&&dayDiff(o.d,t.d)<=6) return o;
+    // il BIC dice da che banca arriva: una riga di un'altra banca nota non è la controparte
+    if(bic&&o.acc&&accBankKnown(o.acc)&&!accBank(o.acc,bic)) continue;
+    let sc=-dd*10+(o.k==="giroconto"?5:0);
+    if(bic&&accBank(o.acc,bic))sc+=100;
+    const ot=norm((o.x||"")+" "+(o.m||""));if(t.acc&&accBankKnown(t.acc)&&bankHint(ot)&&accBank(t.acc,bankHint(ot)))sc+=100;
+    if(sc>bs){bs=sc;best=o}
   }
-  return null;
+  return best;
 }
+// BIC nella descrizione (es. "Bic: BBVAITM2XXX"): le prime 4 lettere sono la banca
+function bankHint(txt){const m=/\bbic:?\s*([a-z]{4})[a-z]{2}[a-z0-9]{2}/.exec(txt||"");return m?m[1]:""}
+// banca di un conto: dal nome (es. "BBVA", "Widiba") o dal BIC scritto in Impostazioni
+const BANK_BIC={bbva:"bbva",widiba:"widi",unicredit:"uncr",intesa:"bcit",fineco:"feba",mediolanum:"medb",bper:"bpmo",bnl:"bnli",credem:"bacr",poste:"bpps",sella:"sell",ing:"ingb",revolut:"revo",n26:"ntsb",hype:"sell"};
+function accBankCodes(acc){const c=conti()[acc];if(!c)return [];const n=norm((c.n||"")+" "+(c.bank||""));const out=Object.entries(BANK_BIC).filter(([k])=>new RegExp("\\b"+k+"\\b").test(n)).map(([,v])=>v);if(c.bic)out.push(norm(c.bic).slice(0,4));return out}
+// conto di risparmio della banca indicata dal BIC nella descrizione
+function patrByBic(txt){const b=bankHint(txt);if(!b)return null;const f=contoList().find(([k,v])=>v.t!=="carta"&&ruolo(k)==="patrimonio"&&accBank(k,b));return f?f[0]:null}
+function accBankKnown(acc){return accBankCodes(acc).length>0}
+function accBank(acc,code){return accBankCodes(acc).includes(code)}
 // Controparte cercata solo tra certi conti (es. i risparmi): vale anche se la riga non è stata letta come giroconto
 const RE_NOTX=/(interess|bollo|imposta|ritenut|commission|canone|competenze)/;
 function pCounter(t,set){
