@@ -521,7 +521,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 (() => {
 "use strict";
 // Versione dell'app: si aggiorna a ogni pubblicazione; l'app la confronta con quella online
-const APP_VERSION = "93 · 03/12/2026";
+const APP_VERSION = "94 · 03/12/2026";
 const CASH = "Contanti";
 const BASE_CATS = [
   ["spesa","Spesa alimentare","#3E8E5A"],["ristoranti","Ristoranti e bar","#D9822B"],
@@ -2202,10 +2202,13 @@ function quickList(){return Object.entries(S.quick||{}).filter(([,q])=>q&&q.d&&q
 // abbinamento: stesso importo (entro l'1%), conto o carta di chi l'ha segnata (o il conto di casa), da 3 giorni prima a 10 giorni dopo
 function quickMatch(){
   const key=S.ver+"|"+(S.quickVer||0)+"|"+(S.setVer||0);if(S._qm&&S._qm.k===key)return S._qm.m;
-  const m={},used=new Set(),ctx={};
+  const m={},used=new Set(),ctx={},dlOf={};for(const x of dls())for(const p of x.paid||[])if(p.tx)dlOf[p.tx]=x.id;
   for(const q of quickList().sort((a,b)=>a.d.localeCompare(b.d))){const C=ctx[q.sc]||(ctx[q.sc]=budCtx(q.sc)),lo=shiftDay(q.d,-3),hi=shiftDay(q.d,10);let best=null,bd=1e15;
-    for(const t of S.all){if(t.k!=="spesa"||t.s===CASH||!(t.a<0)||t.d<lo||t.d>hi||used.has(t.id)||!C.accs.has(t.acc))continue;
-      if(Math.abs(-t.a-q.a)>(q.k?Math.max(1,q.a*0.02):Math.max(0.05,q.a*0.01)))continue;const dd=Math.abs(Date.parse(t.d)-Date.parse(q.d));if(dd<bd){bd=dd;best=t}}
+    for(const t of S.all){if(t.s===CASH||t.d<lo||t.d>hi||used.has(t.id)||!C.accs.has(t.acc))continue;
+      // fissa segnata a mano: vale il movimento che nel budget finisce nella stessa voce (anche un giroconto, es. il versamento al conto di casa)
+      let v=null;if(q.k){const r=budKey(t,C);if(r){const k=r[0].startsWith("dl:")?"dl:"+dlOf[t.id]:r[0];if(k===q.k)v=r[1]}}
+      if(v==null){if(q.k==="casa"||t.k!=="spesa"||!(t.a<0))continue;v=-t.a}
+      if(Math.abs(v-q.a)>(q.k?Math.max(1,q.a*0.02):Math.max(0.05,q.a*0.01)))continue;const dd=Math.abs(Date.parse(t.d)-Date.parse(q.d));if(dd<bd){bd=dd;best=t}}
     if(best){m[q.id]=best.id;used.add(best.id)}}
   S._qm={k:key,m};return m}
 function quickRow(q,lastD){const mt=quickMatch()[q.id],t=mt&&S.byId[mt],miss=!mt&&lastD&&shiftDay(q.d,10)<lastD;
@@ -2410,7 +2413,7 @@ function perCatBud(sc){const B={},ys=new Set();for(const ym of perMonths()){cons
   for(const r of budRows(by,sc))if(r.k==="out"&&r.c&&r.s!=="casa"&&r.m[mi])B[r.c]=(B[r.c]||0)+r.m[mi]}B._ys=[...ys];return B}
 // spese al volo del periodo non ancora trovate nell'estratto (a mese chiuso e importato contano solo i movimenti)
 function perQuick(sc){const qm=quickMatch(),o={},lastD=S.all.filter(t=>t.s!==CASH).reduce((m,t)=>t.d>m?t.d:m,"");
-  for(const q of quickList()){const ym=ymOf(q.d);if(q.sc!==sc||qm[q.id]||ym<S.per.from||ym>S.per.to)continue;const [y,m]=ym.split("-").map(Number);if(lastD>=ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"))continue;o[q.c||"altro"]=(o[q.c||"altro"]||0)+q.a}return o}
+  for(const q of quickList()){const ym=ymOf(q.d);if(q.sc!==sc||qm[q.id]||q.k==="casa"||ym<S.per.from||ym>S.per.to)continue;const [y,m]=ym.split("-").map(Number);if(lastD>=ym+"-"+String(new Date(y,m,0).getDate()).padStart(2,"0"))continue;o[q.c||"altro"]=(o[q.c||"altro"]||0)+q.a}return o}
 function catBudRow(c,v,BB,QQ,sc){const b=BB[c]||0,over=b>0&&v>b*1.05,qv=(QQ||{})[c]||0,can=sc&&(sc===BFAM||sc===meName());
   const sub=[b?`previsti ${eur(b)} · ${over?`<span class="neg">sforato di ${eur(v-b)}</span>`:`restano ${eur(b-v)}`}`:"",qv?`di cui al volo ${eur(qv)}`:""].filter(Boolean).join(" · ");
   const btn=`<button class="row" data-act="filtercat" data-c="${c}">${catDot(c)}<span style="min-width:0">${h((CAT[c]||CAT.altro).n)}${sub?`<span class="hint" style="display:block;margin:0">${sub}</span>`:""}${b?`<span class="bpb"><i class="${over?"ko":""}" style="width:${Math.min(100,v/b*100)}%"></i></span>`:""}</span><span class="amt num ${over?"neg":""}">${eur(v)}</span></button>`;
