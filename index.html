@@ -521,7 +521,7 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 (() => {
 "use strict";
 // Versione dell'app: si aggiorna a ogni pubblicazione; l'app la confronta con quella online
-const APP_VERSION = "95 · 03/12/2026";
+const APP_VERSION = "96 · 07/12/2026";
 const CASH = "Contanti";
 const BASE_CATS = [
   ["spesa","Spesa alimentare","#3E8E5A"],["ristoranti","Ristoranti e bar","#D9822B"],
@@ -2350,6 +2350,13 @@ function wkFixEff(D){const byK={};for(const o of D.ft)byK[o.k]=(byK[o.k]||0)+o.v
   let t=0;for(const k of new Set([...Object.keys(byK),...Object.keys(P)]))t+=arr.has(k)?(byK[k]||0):Math.max(byK[k]||0,P[k]||0);return Math.max(0,t-D.sF)}
 function fixAllBtn(D){const pend=wkFixEff(D);if(D.noB||(!pend&&!fixAllOn()))return "";
   return `<button class="link" data-act="fix-all" style="display:block;margin:6px 0 0;font-size:.9rem">${fixAllOn()?`✓ Fisse contate come arrivate${pend?` (+${E0(pend)} da arrivare)`:""} · togli`:`Conta anche le fisse da arrivare (+${E0(pend)})`}</button>`}
+// spese segnate a mano nel mese (al volo, fisse segnate arrivate, contanti): toccandole si correggono o si eliminano
+function casaMine(D){
+  const me=meName(),ym=D.ym,qs=quickList().filter(q=>q.sc===D.sc&&ymOf(q.d)===ym).map(q=>({d:q.d,html:quickRow(q,D.lastD)}));
+  const cs=D.sc===BFAM?[]:S.all.filter(t=>t.cb==="manuale"&&!t.acc&&ymOf(t.d)===ym&&(!t.pb||t.pb===me)&&(t.s===CASH||t.k==="prelievo")).map(t=>({d:t.d,html:txRow(t,true)}));
+  const L=qs.concat(cs).sort((a,b)=>a.d<b.d?1:-1);if(!L.length)return "";
+  return `<button class="link casamore" data-act="casa-q" aria-expanded="${!!S.casaQ}">${S.casaQ?"Chiudi":"Segnate a mano questo mese ("+L.length+")"} ${S.casaQ?"▴":"▾"}</button>
+    ${S.casaQ?`<div class="wklist" style="padding-left:0;margin-bottom:6px">${L.map(x=>x.html).join("")}</div><p class="hint" style="margin:0 0 8px">Tocca una spesa per correggerla o eliminarla.</p>`:""}`}
 // categorie sempre visibili in Casa: le altre sotto «Altre…», così tessere e calendario restano a portata di pollice
 const CASA_TOP=5;
 function casaMonth(){
@@ -2379,6 +2386,7 @@ function casaMonth(){
       return `<button class="row cbrow" data-act="casa-fix" aria-expanded="${!!S.casaFix}"><i class="dot" style="background:var(--muted)"></i><span style="min-width:0"><span class="dlt">Spese fisse</span><span class="bpb"><i style="width:${fP>0?Math.min(100,fA/fP*100):0}%"></i></span><span class="hint" style="display:block;margin:2px 0 0">${nd} di ${FI.length} arrivate · ${S.casaFix?"tocca per chiudere":"tocca per segnarle"}</span></span><span class="amt num" style="font-size:.9rem">${E0(fA)}<small class="cbp"> / ${E0(fP)}</small></span><span class="cplus" aria-hidden="true">${S.casaFix?"▴":"▾"}</span></button>
       ${S.casaFix?`<div class="casafix">${FI.map(x=>fixRow(x,D0)).join("")}</div>`:""}`})()}
     <div class="btns" style="margin:10px 0 6px"><button class="btn ghost qadd" data-act="q-new" data-p="${h(D.sc)}">+ Altra spesa</button></div>
+    ${casaMine(D0)}
     <p class="hint" style="margin:0 0 10px">${D.lastD?`Estratti importati fino al ${ddmm(D.lastD)}; `:""}quello che spendi dopo segnalalo qui. Quando importi, le spese segnate vengono riconosciute e non contano due volte.</p></section>`;
 }
 function vWeek(){
@@ -3626,6 +3634,7 @@ document.addEventListener("click",async e=>{
   else if(act==="q-edit"){const q=(S.quick||{})[el.dataset.id];if(q&&q.k&&q.r)fixArrForm(q.r,q.sc,el.dataset.id);else quickForm(el.dataset.id)}
   else if(act==="fx-arr")fixArrForm(el.dataset.id,el.dataset.p,null,el.dataset.ym);
   else if(act==="casa-fix"){S.casaFix=!S.casaFix;render()}
+  else if(act==="casa-q"){S.casaQ=!S.casaQ;render()}
   else if(act==="fx-save")fixArrSave();
   else if(act==="fx-del")fixArrDel();
   else if(act==="q-save")quickSave();
